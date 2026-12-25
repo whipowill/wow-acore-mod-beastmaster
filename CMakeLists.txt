@@ -1,0 +1,7 @@
+CU_SET_PATH("CMAKE_MOD_BEASTMASTER_DIR" "${CMAKE_CURRENT_LIST_DIR}")
+
+AC_ADD_SCRIPT("${CMAKE_CURRENT_LIST_DIR}/src/ModBeastmaster.cpp")
+
+AC_ADD_SCRIPT_LOADER("Beastmaster" "${CMAKE_CURRENT_LIST_DIR}/src/ModBeastmaster.h")
+
+AC_ADD_CONFIG_FILE("${CMAKE_CURRENT_LIST_DIR}/conf/Beastmaster.conf.dist")

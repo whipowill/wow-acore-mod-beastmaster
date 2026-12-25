@@ -1,0 +1,11 @@
+# personal git helpers
+reset.sh
+push.sh
+
+# local config copies and editor leftovers
+conf/*.conf
+!conf/*.conf.dist
+*.swp
+*~
+.vscode/
+.idea/

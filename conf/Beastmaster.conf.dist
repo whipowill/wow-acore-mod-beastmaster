@@ -1,0 +1,67 @@
+[worldserver]
+
+###################################################################################################
+# BEASTMASTER
+#
+#    Help for hunters: rename a pet at any time, stable pets from anywhere, pets that level up
+#    with their hunter.
+###################################################################################################
+
+#
+#    Beastmaster.Rename
+#        Description: The chat command .beastmaster rename (clears the name of the pet, so it can be named again).
+#        Default:     1 - (On)
+#                     0 - (Off)
+#
+
+Beastmaster.Rename = 1
+
+#
+#    Beastmaster.Stable
+#        Description: The chat commands .beastmaster stable (opens the stable window), store, list and call.
+#        Default:     1 - (On)
+#                     0 - (Off)
+#
+
+Beastmaster.Stable = 1
+
+#
+#    Beastmaster.VirtualStable
+#        Description: A second stable for any number of pets, beside the normal one with its four slots.
+#                     .beastmaster store puts the current pet there. The commands list and call cover
+#                     both stables, so pets stay within reach when this is switched off.
+#        Default:     1 - (On)
+#                     0 - (Off, only the normal stable)
+#
+
+Beastmaster.VirtualStable = 1
+
+#
+#    Beastmaster.TownOnly
+#        Description: Pets can only be put away and taken out in a town: in a city, in an inn, or within
+#                     100 yards of a friendly innkeeper or stable master. For both kinds of stable. The
+#                     list can always be read.
+#        Default:     0 - (From anywhere)
+#                     1 - (Only in a town)
+#
+
+Beastmaster.TownOnly = 0
+
+#
+#    Beastmaster.AutoLevel
+#        Description: Raise hunter pets to the level of the hunter. Pets are never lowered.
+#        Default:     2 - (Always: when tamed, when called, and when the hunter gains a level)
+#                     1 - (Once, right after taming; after that the pet needs experience as usual)
+#                     0 - (Off)
+#
+
+Beastmaster.AutoLevel = 2
+
+#
+#    Beastmaster.AlwaysFed
+#        Description: Hunter pets are always happy and never need food.
+#        Default:     0 - (Pets get hungry as usual)
+#                     1 - (Always happy)
+#
+
+Beastmaster.AlwaysFed = 0
