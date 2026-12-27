@@ -1,4 +1,4 @@
-# Beastmaster
+# Beastmaster for AzerothCore
 
 An AzerothCore module adding extra beast management solutions for Hunters.
 
