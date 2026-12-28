@@ -1,5 +1,5 @@
 /*
- * Beastmaster: rename a hunter pet at any time, stable pets from anywhere, pets that level up with their hunter.
+ * Beastmaster: rename a hunter pet at any time, choose the size of your pets, stable pets from anywhere, pets that level up with their hunter.
  * Released under the GNU AGPL v3 license (see LICENSE).
  */
 
@@ -18,10 +18,14 @@
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "StringConvert.h"
+#include "StringFormat.h"
 #include "World.h"
 #include "WorldSession.h"
 #include <algorithm>
+#include <cmath>
 #include <functional>
+#include <mutex>
+#include <unordered_map>
 
 using namespace Acore::ChatCommands;
 
@@ -41,6 +45,7 @@ constexpr uint32 VIRTUAL_OWNER = 0x80000000;
 constexpr uint32 SPELL_CALL_STABLED_PET = 62757;
 
 constexpr uint32 PULSE = 1000;            // ms between two looks at the pet of a hunter
+constexpr uint32 NORMAL_SIZE = 100;      // sizes are whole percents in here and in the database; players and the config use 1.2 for 120
 constexpr float TOWN_RADIUS = 100.0f;    // yards to an innkeeper or stable master (Beastmaster.TownOnly)
 
 static bool Beastmaster_Rename = true;
@@ -49,6 +54,51 @@ static bool Beastmaster_VirtualStable = true;
 static bool Beastmaster_TownOnly = false;
 static uint32 Beastmaster_AutoLevel = AUTO_LEVEL_ALWAYS;
 static bool Beastmaster_AlwaysFed = false;
+static bool Beastmaster_Size = true;
+static uint32 Beastmaster_MinSize = 50;
+static uint32 Beastmaster_MaxSize = 150;
+
+// The sizes hunters chose for all their pets, in percent, by character (table beastmaster_size). Maps are updated in several threads.
+static std::unordered_map<uint32, uint32> s_sizes;
+static std::mutex s_sizesLock;
+
+static uint32 ToPercent(float size)
+{
+    return uint32(std::lround(std::clamp(size, 0.0f, 100.0f) * 100.0f));
+}
+
+// 120 -> "1.2", 100 -> "1"
+static std::string SizeText(uint32 percent)
+{
+    return Acore::StringFormat("{:g}", percent / 100.0);
+}
+
+// 0 = none chosen
+static uint32 ChosenSize(ObjectGuid player)
+{
+    std::lock_guard<std::mutex> guard(s_sizesLock);
+    auto const itr = s_sizes.find(player.GetCounter());
+    return itr != s_sizes.end() ? itr->second : 0;
+}
+
+// The size goes in as the scale of the pet's model, so the core keeps it when something else (Bestial Wrath, ...) makes the pet grow. The core sets the
+// normal size again at a new level. A pet that is turned into something else is left alone until it is itself again.
+static void SetSize(Pet* pet, uint32 percent)
+{
+    if (pet->GetDisplayId() != pet->GetNativeDisplayId())
+        return;
+    float const scale = pet->GetNativeObjectScale() * percent / 100.0f;
+    int32 const auras = pet->GetTotalAuraModifier(SPELL_AURA_MOD_SCALE) + pet->GetTotalAuraModifier(SPELL_AURA_MOD_SCALE_2);
+    if (std::fabs(pet->GetObjectScale() - std::max(scale + auras / 100.0f, 0.01f)) > 0.005f)
+        pet->SetDisplayId(pet->GetDisplayId(), scale);
+}
+
+// The pets of a hunter who chose no size are never touched.
+static void ApplyChosenSize(Pet* pet)
+{
+    if (uint32 const size = ChosenSize(pet->GetOwnerGUID()))
+        SetSize(pet, Beastmaster_Size ? std::clamp(size, Beastmaster_MinSize, Beastmaster_MaxSize) : NORMAL_SIZE);
+}
 
 struct BeastmasterData : public DataMap::Base
 {
@@ -59,7 +109,7 @@ struct BeastmasterData : public DataMap::Base
 class BeastmasterWorld : public WorldScript
 {
 public:
-    BeastmasterWorld() : WorldScript("BeastmasterWorld", { WORLDHOOK_ON_AFTER_CONFIG_LOAD }) {}
+    BeastmasterWorld() : WorldScript("BeastmasterWorld", { WORLDHOOK_ON_AFTER_CONFIG_LOAD, WORLDHOOK_ON_STARTUP }) {}
 
     void OnAfterConfigLoad(bool /*reload*/) override
     {
@@ -69,6 +119,23 @@ public:
         Beastmaster_TownOnly = sConfigMgr->GetOption<bool>("Beastmaster.TownOnly", false);
         Beastmaster_AutoLevel = sConfigMgr->GetOption<uint32>("Beastmaster.AutoLevel", AUTO_LEVEL_ALWAYS);
         Beastmaster_AlwaysFed = sConfigMgr->GetOption<bool>("Beastmaster.AlwaysFed", false);
+        Beastmaster_Size = sConfigMgr->GetOption<bool>("Beastmaster.Size", true);
+        // the normal size is always allowed
+        Beastmaster_MinSize = std::clamp<uint32>(ToPercent(sConfigMgr->GetOption<float>("Beastmaster.MinSize", 0.5f)), 10, NORMAL_SIZE);
+        Beastmaster_MaxSize = std::clamp<uint32>(ToPercent(sConfigMgr->GetOption<float>("Beastmaster.MaxSize", 1.5f)), NORMAL_SIZE, 1000);
+    }
+
+    void OnStartup() override
+    {
+        // characters that are gone: their numbers can be given to new ones after a restart
+        CharacterDatabase.DirectExecute("DELETE FROM beastmaster_size WHERE guid NOT IN (SELECT guid FROM characters)");
+        QueryResult result = CharacterDatabase.Query("SELECT guid, size FROM beastmaster_size");
+        if (!result)
+            return;
+        std::lock_guard<std::mutex> guard(s_sizesLock);
+        do
+            s_sizes[result->Fetch()[0].Get<uint32>()] = result->Fetch()[1].Get<uint16>();
+        while (result->NextRow());
     }
 };
 
@@ -81,7 +148,10 @@ public:
 
     void OnPetAddToWorld(Pet* pet) override
     {
-        if (Beastmaster_AutoLevel != AUTO_LEVEL_TAMED || pet->getPetType() != HUNTER_PET || pet->isBeingLoaded())
+        if (pet->getPetType() != HUNTER_PET)
+            return;
+        ApplyChosenSize(pet);   // before anyone sees the pet
+        if (Beastmaster_AutoLevel != AUTO_LEVEL_TAMED || pet->isBeingLoaded())
             return;
         if (Player* player = ObjectAccessor::GetPlayer(*pet, pet->GetCreatorGUID()))
             player->CustomData.GetDefault<BeastmasterData>("Beastmaster")->Tamed = pet->GetGUID();
@@ -99,6 +169,9 @@ public:
         for (char const* table : { "pet_aura", "pet_spell", "pet_spell_cooldown" })
             trans->Append("DELETE FROM {} WHERE guid IN (SELECT id FROM character_pet WHERE owner = {})", table, guid | VIRTUAL_OWNER);
         trans->Append("DELETE FROM character_pet WHERE owner = {}", guid | VIRTUAL_OWNER);
+        trans->Append("DELETE FROM beastmaster_size WHERE guid = {}", guid);
+        std::lock_guard<std::mutex> guard(s_sizesLock);
+        s_sizes.erase(guid);
     }
 
     void OnPlayerUpdate(Player* player, uint32 diff) override
@@ -107,12 +180,16 @@ public:
         if (GameTime::GetGameTimeMS().count() % PULSE >= diff || !player->IsClass(CLASS_HUNTER, CLASS_CONTEXT_PET))
             return;
 
-        if ((Beastmaster_AutoLevel == AUTO_LEVEL_OFF && !Beastmaster_AlwaysFed) || !player->GetPetGUID())
+        if (!player->GetPetGUID())
             return;
 
         // while a pet is loading its spells are not there yet; a dead one would be healed by the new level
         Pet* pet = player->GetPet();
-        if (!pet || pet->getPetType() != HUNTER_PET || pet->isBeingLoaded() || !pet->IsAlive())
+        if (!pet || pet->getPetType() != HUNTER_PET || pet->isBeingLoaded())
+            return;
+
+        ApplyChosenSize(pet);   // the core sets the normal size at a new level
+        if (!pet->IsAlive())
             return;
 
         if (Beastmaster_AlwaysFed && pet->GetPower(POWER_HAPPINESS) < pet->GetMaxPower(POWER_HAPPINESS))
@@ -149,6 +226,7 @@ public:
             { "call",   HandleCall,   SEC_PLAYER, Console::No },
             { "list",   HandleList,   SEC_PLAYER, Console::No },
             { "rename", HandleRename, SEC_PLAYER, Console::No },
+            { "size",   HandleSize,   SEC_PLAYER, Console::No },
             { "stable", HandleStable, SEC_PLAYER, Console::No },
             { "store",  HandleStore,  SEC_PLAYER, Console::No }
         };
@@ -185,6 +263,56 @@ public:
         pet->SavePetToDB(PET_SAVE_AS_CURRENT);
 
         handler->SendSysMessage("Pet name cleared. Right-click the pet's portrait and choose Rename to give it a new one.");
+        return true;
+    }
+
+    // .beastmaster size 1.2: the size of all pets of this hunter (1 = normal). Without a number it tells the size.
+    static bool HandleSize(ChatHandler* handler, Tail text)
+    {
+        if (!Beastmaster_Size)
+            return Fail(handler, "Changing the size of pets is switched off on this server.");
+
+        Player* player = handler->GetSession()->GetPlayer();
+        if (!player->IsClass(CLASS_HUNTER))
+            return Fail(handler, "Only hunters can change the size of their pets.");
+
+        std::string wanted(text);
+        wanted.erase(std::remove(wanted.begin(), wanted.end(), ' '), wanted.end());
+        std::replace(wanted.begin(), wanted.end(), ',', '.');
+        if (wanted.empty())
+        {
+            uint32 const size = ChosenSize(player->GetGUID());
+            handler->PSendSysMessage("The size of your pets is {}. Choose from {} to {}, for example: .beastmaster size {}",
+                SizeText(size ? std::clamp(size, Beastmaster_MinSize, Beastmaster_MaxSize) : NORMAL_SIZE), SizeText(Beastmaster_MinSize), SizeText(Beastmaster_MaxSize),
+                SizeText(Beastmaster_MaxSize));
+            return true;
+        }
+
+        Optional<float> const number = Acore::StringTo<float>(wanted);
+        uint32 const size = number && std::isfinite(*number) ? ToPercent(*number) : 0;
+        if (size < Beastmaster_MinSize || size > Beastmaster_MaxSize)
+        {
+            handler->SendErrorMessage("Choose a size from {} to {}. 1 is the normal size.", SizeText(Beastmaster_MinSize), SizeText(Beastmaster_MaxSize));
+            return false;
+        }
+
+        ObjectGuid::LowType const guid = player->GetGUID().GetCounter();
+        {
+            std::lock_guard<std::mutex> guard(s_sizesLock);
+            if (size == NORMAL_SIZE)
+                s_sizes.erase(guid);
+            else
+                s_sizes[guid] = size;
+        }
+        if (size == NORMAL_SIZE)
+            CharacterDatabase.Execute("DELETE FROM beastmaster_size WHERE guid = {}", guid);
+        else
+            CharacterDatabase.Execute("REPLACE INTO beastmaster_size (guid, size) VALUES ({}, {})", guid, size);
+
+        Pet* pet = player->GetPet();
+        if (pet && pet->getPetType() == HUNTER_PET && !pet->isBeingLoaded())
+            SetSize(pet, size);
+        handler->PSendSysMessage("The size of your pets is now {}.", SizeText(size));
         return true;
     }
 

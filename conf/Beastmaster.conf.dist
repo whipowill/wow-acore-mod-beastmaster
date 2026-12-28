@@ -65,3 +65,25 @@ Beastmaster.AutoLevel = 2
 #
 
 Beastmaster.AlwaysFed = 0
+
+#
+#    Beastmaster.Size
+#        Description: The chat command .beastmaster size 1.2 (a hunter chooses the size of all their pets,
+#                     1 is normal).
+#        Default:     1 - (On)
+#                     0 - (Off, all pets have their normal size)
+#
+
+Beastmaster.Size = 1
+
+#
+#    Beastmaster.MinSize
+#    Beastmaster.MaxSize
+#        Description: The smallest and the largest size a player can choose. The normal size (1)
+#                     is always allowed. Pets outside new limits are shown at the nearest size allowed.
+#        Default:     0.5 - (Beastmaster.MinSize, 0.1 to 1)
+#                     1.5 - (Beastmaster.MaxSize, 1 to 10)
+#
+
+Beastmaster.MinSize = 0.5
+Beastmaster.MaxSize = 1.5
