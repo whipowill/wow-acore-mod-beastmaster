@@ -20,7 +20,7 @@ An AzerothCore module adding extra beast management solutions for Hunters.
 | `.beastmaster list` | Lists the pets in both stables, numbered. |
 | `.beastmaster call 2` or `.beastmaster call Rex` | Takes that pet out, from either stable. Your current pet, if you have one, takes its place. |
 
-`stable`, `store` and `call` do not work while mounted, dead, in combat or in a battleground or arena.
+`stable`, `store` and `call` do not work while mounted, dead, in combat or in an arena. In battlegrounds they do.
 
 ## Install
 

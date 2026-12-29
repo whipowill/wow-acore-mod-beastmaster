@@ -341,8 +341,8 @@ public:
             return "You cannot do that while dead or in combat.";
         if (player->IsMounted() || player->IsInFlight() || player->GetVehicle())
             return "Dismount first.";
-        if (player->InBattleground())
-            return "You cannot do that in a battleground or arena.";
+        if (player->InArena())
+            return "You cannot do that in an arena.";
         if (Beastmaster_TownOnly && !IsInTown(player))
             return "You can only do that in a town.";
 
