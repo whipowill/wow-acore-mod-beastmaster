@@ -29,6 +29,10 @@
 
 using namespace Acore::ChatCommands;
 
+// NpcBots test that also compiles on a core WITHOUT NpcBots: Object::IsNPCBot() only exists in the NpcBots fork; where it is missing this is always false.
+template <typename U> static auto BmIsBot(U const* u, int) -> decltype(u->IsNPCBot()) { return u->IsNPCBot(); }
+template <typename U> [[maybe_unused]] static bool BmIsBot(U const*, long) { return false; }
+
 enum BeastmasterAutoLevel : uint32
 {
     AUTO_LEVEL_OFF    = 0,
@@ -326,7 +330,7 @@ public:
         auto check = [player](Creature* creature)
         {
             return (creature->HasNpcFlag(UNIT_NPC_FLAG_INNKEEPER) || creature->HasNpcFlag(UNIT_NPC_FLAG_STABLEMASTER)) && creature->IsAlive()
-                && !creature->IsNPCBot() && player->IsWithinDistInMap(creature, TOWN_RADIUS) && creature->GetReactionTo(player) > REP_UNFRIENDLY;
+                && !BmIsBot(creature, 0) && player->IsWithinDistInMap(creature, TOWN_RADIUS) && creature->GetReactionTo(player) > REP_UNFRIENDLY;
         };
         Creature* found = nullptr;
         Acore::CreatureSearcher<decltype(check)> searcher(player, found, check);
